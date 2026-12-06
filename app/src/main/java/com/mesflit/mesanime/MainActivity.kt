@@ -12,7 +12,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mesflit.mesanime.data.SettingsStore
+import androidx.compose.runtime.SideEffect
+import com.mesflit.mesanime.ui.AboutScreen
+import com.mesflit.mesanime.ui.AppScreen
+import com.mesflit.mesanime.ui.EggPopupHost
 import com.mesflit.mesanime.ui.HomeScreen
+import com.mesflit.mesanime.ui.SakuraRain
+import com.mesflit.mesanime.ui.SettingsScreen
 import com.mesflit.mesanime.ui.MesAnimeViewModel
 import com.mesflit.mesanime.ui.SyncDialog
 import com.mesflit.mesanime.ui.WatchScreen
@@ -27,10 +34,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
+        // Apply the saved accent before the first frame to avoid a color flash.
+        MesColors.accentTheme = SettingsStore(this).state.value.accent
+
         setContent {
-            MesAnimeTheme {
-                MesAnimeApp()
-            }
+            MesAnimeApp()
         }
     }
 }
@@ -39,60 +47,111 @@ class MainActivity : ComponentActivity() {
 private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsState()
     val storageState by viewModel.storageState.collectAsState()
+    val settings by viewModel.settings.collectAsState()
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MesColors.Background
-    ) {
-        val watch = uiState.activeWatch
-        val watchedAnime = watch?.let { w -> uiState.animes.firstOrNull { it.id == w.animeId } }
+    SideEffect { MesColors.accentTheme = settings.accent }
 
-        if (watch != null && watchedAnime != null) {
-            WatchScreen(
-                anime = watchedAnime,
-                episodeIndex = watch.episodeIndex,
-                storageState = storageState,
-                aesKey = uiState.aesKey,
-                keyError = uiState.keyError,
-                httpClient = viewModel.httpClient,
-                onSelectEpisode = viewModel::selectEpisode,
-                onBackToHome = viewModel::closeWatch,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onToggleWatched = viewModel::setWatched,
-                onSelectSubtitleLang = viewModel::setSubtitleLang,
-                onSelectQualityHeight = viewModel::setPreferredQualityHeight,
-                onSelectSpeed = viewModel::setPlaybackSpeed,
-                onToggleAutoNext = viewModel::setAutoNext,
-                onSaveProgress = viewModel::saveProgress,
-                onRetryKey = { viewModel.ensureAesKey(forceRefresh = true) }
-            )
-        } else {
-            HomeScreen(
-                animes = uiState.animes,
-                isLoading = uiState.isLoading,
-                errorMessage = uiState.errorMessage,
-                storageState = storageState,
-                searchQuery = uiState.searchQuery,
-                activeFilter = uiState.activeFilter,
-                onSearchQueryChange = viewModel::onSearchQueryChange,
-                onFilterChange = viewModel::onFilterChange,
-                onOpenAnime = viewModel::openAnime,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onRemoveContinueWatching = viewModel::removeProgress,
-                onOpenSync = { viewModel.setSyncDialogVisible(true) },
-                onRefresh = {
-                    viewModel.loadCatalog()
-                    viewModel.ensureAesKey(forceRefresh = false)
-                }
-            )
-        }
+    MesAnimeTheme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MesColors.Background
+        ) {
+            val watch = uiState.activeWatch
+            val watchedAnime = watch?.let { w -> uiState.animes.firstOrNull { it.id == w.animeId } }
 
-        if (uiState.showSyncDialog) {
-            SyncDialog(
-                onDismiss = { viewModel.setSyncDialogVisible(false) },
-                onExportCode = viewModel::exportSyncCode,
-                onImportCode = viewModel::importSyncCode
-            )
+            if (watch != null && watchedAnime != null) {
+                WatchScreen(
+                    anime = watchedAnime,
+                    episodeIndex = watch.episodeIndex,
+                    storageState = storageState,
+                    aesKey = uiState.aesKey,
+                    keyError = uiState.keyError,
+                    httpClient = viewModel.httpClient,
+                    onSelectEpisode = viewModel::selectEpisode,
+                    onBackToHome = viewModel::closeWatch,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleWatched = viewModel::setWatched,
+                    onSelectSubtitleLang = viewModel::setSubtitleLang,
+                    onSelectQualityHeight = viewModel::setPreferredQualityHeight,
+                    onSelectSpeed = viewModel::setPlaybackSpeed,
+                    onToggleAutoNext = viewModel::setAutoNext,
+                    onSaveProgress = viewModel::saveProgress,
+                    onRetryKey = { viewModel.ensureAesKey(forceRefresh = true) },
+                    settings = settings
+                )
+            } else if (uiState.screen == AppScreen.SETTINGS) {
+                SettingsScreen(
+                    settings = settings,
+                    storageState = storageState,
+                    onBack = { viewModel.navigate(AppScreen.HOME) },
+                    onOpenAbout = { viewModel.navigate(AppScreen.ABOUT) },
+                    onOpenSync = { viewModel.setSyncDialogVisible(true) },
+                    onSelectSubtitleLang = viewModel::setSubtitleLang,
+                    onSelectQualityHeight = viewModel::setPreferredQualityHeight,
+                    onSelectSpeed = viewModel::setPlaybackSpeed,
+                    onToggleAutoNext = viewModel::setAutoNext,
+                    onSetAutoNextCountdown = viewModel::setAutoNextCountdown,
+                    onSetSeekSeconds = viewModel::setSeekSeconds,
+                    onSetResumePlayback = viewModel::setResumePlayback,
+                    onSetShowContinueWatching = viewModel::setShowContinueWatching,
+                    onSetGridSize = viewModel::setGridSize,
+                    onSetAccent = viewModel::setAccent,
+                    onSetSakuraRain = viewModel::setSakuraRain,
+                    onClearImageCache = viewModel::clearImageCache,
+                    onClearHistory = viewModel::clearHistory,
+                    onClearFavorites = viewModel::clearFavorites,
+                    onRefreshKey = { viewModel.ensureAesKey(forceRefresh = true) },
+                    onResetSettings = viewModel::resetAllSettings
+                )
+            } else if (uiState.screen == AppScreen.ABOUT) {
+                AboutScreen(
+                    settings = settings,
+                    storageState = storageState,
+                    animeCount = uiState.animes.size,
+                    episodeCount = uiState.animes.sumOf { it.episodes.size },
+                    onBack = { viewModel.navigate(AppScreen.SETTINGS) },
+                    onVersionEgg = viewModel::onVersionTappedEnough,
+                    onLogoLongPress = viewModel::onLogoLongPress
+                )
+            } else {
+                HomeScreen(
+                    animes = uiState.animes,
+                    isLoading = uiState.isLoading,
+                    errorMessage = uiState.errorMessage,
+                    storageState = storageState,
+                    searchQuery = uiState.searchQuery,
+                    activeFilter = uiState.activeFilter,
+                    onSearchQueryChange = viewModel::onSearchQueryChange,
+                    onFilterChange = viewModel::onFilterChange,
+                    onOpenAnime = viewModel::openAnime,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onRemoveContinueWatching = viewModel::removeProgress,
+                    onOpenSync = { viewModel.setSyncDialogVisible(true) },
+                    onRefresh = {
+                        viewModel.loadCatalog()
+                        viewModel.ensureAesKey(forceRefresh = false)
+                    },
+                    settings = settings,
+                    logoSpinSeq = uiState.logoSpinSeq,
+                    onOpenSettings = { viewModel.navigate(AppScreen.SETTINGS) },
+                    onLogoLongPress = viewModel::onLogoLongPress
+                )
+            }
+
+            // Easter egg: falling sakura petals (not over the video player)
+            if (settings.sakuraRain && watch == null) {
+                SakuraRain()
+            }
+
+            if (uiState.showSyncDialog) {
+                SyncDialog(
+                    onDismiss = { viewModel.setSyncDialogVisible(false) },
+                    onExportCode = viewModel::exportSyncCode,
+                    onImportCode = viewModel::importSyncCode
+                )
+            }
+
+            EggPopupHost(popup = uiState.eggPopup, onDismiss = viewModel::dismissPopup)
         }
     }
 }

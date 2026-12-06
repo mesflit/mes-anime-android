@@ -10,6 +10,17 @@ import com.mesflit.mesanime.data.CryptoManager
 import com.mesflit.mesanime.data.MesAnimeRepository
 import com.mesflit.mesanime.data.MesAnimeStorage
 import com.mesflit.mesanime.data.StorageState
+import com.mesflit.mesanime.data.AccentTheme
+import com.mesflit.mesanime.data.AppSettings
+import com.mesflit.mesanime.data.EasterEgg
+import com.mesflit.mesanime.data.EasterEggRules
+import com.mesflit.mesanime.data.GridSize
+import com.mesflit.mesanime.data.SettingsStore
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Calendar
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +34,16 @@ data class ActiveWatch(
     val episodeIndex: Int
 )
 
+enum class AppScreen { HOME, SETTINGS, ABOUT }
+
+/** A short celebratory popup shown when an easter egg fires. */
+data class EggPopup(
+    val emoji: String,
+    val title: String,
+    val message: String,
+    val seq: Long = System.nanoTime()
+)
+
 data class MainUiState(
     val animes: List<Anime> = emptyList(),
     val isLoading: Boolean = true,
@@ -32,7 +53,10 @@ data class MainUiState(
     val activeWatch: ActiveWatch? = null,
     val aesKey: ByteArray? = null,
     val keyError: String? = null,
-    val showSyncDialog: Boolean = false
+    val showSyncDialog: Boolean = false,
+    val screen: AppScreen = AppScreen.HOME,
+    val eggPopup: EggPopup? = null,
+    val logoSpinSeq: Int = 0
 )
 
 class MesAnimeViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,12 +83,31 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     val storageState: StateFlow<StorageState> = storage.state
 
+    private val settingsStore = SettingsStore(application)
+    val settings: StateFlow<AppSettings> = settingsStore.state
+
+    private var nightOwlShownThisSession = false
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
         loadCatalog()
         ensureAesKey(forceRefresh = false)
+        viewModelScope.launch {
+            storage.state.collect { state ->
+                if (state.totalWatchedEpisodes >= EasterEggRules.LEGEND_EPISODES &&
+                    settingsStore.unlockEgg(EasterEgg.LEGEND)
+                ) {
+                    showPopup(
+                        EggPopup(
+                            "🏆", "Efsane Otaku!",
+                            "${EasterEggRules.LEGEND_EPISODES} bölüm izledin. Efsanevi Altın tema artık Ayarlar'da seni bekliyor."
+                        )
+                    )
+                }
+            }
+        }
     }
 
     fun loadCatalog() {
@@ -111,6 +154,17 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     fun onSearchQueryChange(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+        when (EasterEggRules.eggForSearch(query)) {
+            EasterEgg.NANI -> {
+                settingsStore.unlockEgg(EasterEgg.NANI)
+                showPopup(EggPopup("😱", "NANI?!", "Omae wa mou… aramaya devam ediyorsun."))
+            }
+            EasterEgg.DEV -> {
+                settingsStore.unlockEgg(EasterEgg.DEV)
+                showPopup(EggPopup("👨‍💻", "Yapımcıyı buldun!", "mesflit selam söylüyor. İyi seyirler! 🍿"))
+            }
+            else -> Unit
+        }
     }
 
     fun onFilterChange(filter: String) {
@@ -122,6 +176,7 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
         val safeIdx = episodeIndex.coerceIn(0, anime.episodes.lastIndex)
         storage.setLastEpisode(anime.id, anime.episodes[safeIdx].id)
         _uiState.update { it.copy(activeWatch = ActiveWatch(anime.id, safeIdx)) }
+        checkNightOwl()
         if (_uiState.value.aesKey == null) {
             ensureAesKey(forceRefresh = false)
         }
@@ -180,5 +235,90 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     fun importSyncCode(raw: String): Result<Int> = runCatching {
         storage.importSyncCode(raw)
+    }
+
+    // ---- Navigation ----
+
+    fun navigate(screen: AppScreen) {
+        _uiState.update { it.copy(screen = screen) }
+    }
+
+    // ---- App settings ----
+
+    fun setSeekSeconds(value: Int) = settingsStore.setSeekSeconds(value)
+    fun setAutoNextCountdown(value: Int) = settingsStore.setAutoNextCountdown(value)
+    fun setResumePlayback(value: Boolean) = settingsStore.setResumePlayback(value)
+    fun setShowContinueWatching(value: Boolean) = settingsStore.setShowContinueWatching(value)
+    fun setGridSize(value: GridSize) = settingsStore.setGridSize(value)
+    fun setAccent(value: AccentTheme) = settingsStore.setAccent(value)
+    fun setSakuraRain(value: Boolean) = settingsStore.setSakuraRain(value)
+
+    fun resetAllSettings() {
+        settingsStore.resetSettings()
+        storage.resetPlayerPreferences()
+    }
+
+    fun clearHistory() = storage.clearHistory()
+
+    fun clearFavorites() = storage.clearFavorites()
+
+    @OptIn(ExperimentalCoilApi::class)
+    fun clearImageCache(onDone: () -> Unit) {
+        val loader = getApplication<Application>().imageLoader
+        loader.memoryCache?.clear()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { loader.diskCache?.clear() }
+            onDone()
+        }
+    }
+
+    // ---- Easter eggs ----
+
+    fun onVersionTappedEnough() {
+        if (settingsStore.unlockEgg(EasterEgg.SAKURA)) {
+            settingsStore.setSakuraRain(true)
+            showPopup(EggPopup("🌸", "Sakura mevsimi başladı!", "Sakura teması ve yaprak yağmuru açıldı. Ayarlar > Görünüm'den yönetebilirsin."))
+        } else {
+            showPopup(EggPopup("🌸", "Zaten açık!", "Sakura mevsimi hâlâ sürüyor."))
+        }
+    }
+
+    fun onLogoLongPress() {
+        _uiState.update { it.copy(logoSpinSeq = it.logoSpinSeq + 1) }
+        val first = settingsStore.unlockEgg(EasterEgg.SPIN)
+        val quote = ANIME_QUOTES.random()
+        showPopup(EggPopup(if (first) "🌀" else "💬", if (first) "Baş döndürücü!" else "Günün sözü", quote))
+    }
+
+    private fun checkNightOwl() {
+        if (nightOwlShownThisSession) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (!EasterEggRules.isNightOwlHour(hour)) return
+        nightOwlShownThisSession = true
+        settingsStore.unlockEgg(EasterEgg.NIGHT_OWL)
+        showPopup(EggPopup("🦉", "Gece Kuşu", "Saat epey geç oldu… \"Sadece bir bölüm daha\" dediğini duyar gibiyiz."))
+    }
+
+    private fun showPopup(popup: EggPopup) {
+        _uiState.update { it.copy(eggPopup = popup) }
+    }
+
+    fun dismissPopup() {
+        _uiState.update { it.copy(eggPopup = null) }
+    }
+
+    companion object {
+        val ANIME_QUOTES = listOf(
+            "Bir bölüm daha izlemek bir karar değil, bir yaşam tarzıdır.",
+            "Gerçek güç, sezon finalini beklemeye dayanabilmektir.",
+            "Filler bölümler de yolculuğun bir parçası.",
+            "Altyazı okurken göz kırpmak yasak.",
+            "Kahraman her zaman son dakikada güç kazanır. Sen de uykunu son dakikada kazan.",
+            "Openingi atlamak mı? Asla. …Belki bazen.",
+            "Her yeni sezon, yeni bir başlangıçtır.",
+            "Arkadaşlığın gücü + iyi bir internet bağlantısı = yenilmezlik.",
+            "Dinlenmek de antrenmanın bir parçasıdır.",
+            "Önce mangayı okumadın, değil mi?"
+        )
     }
 }

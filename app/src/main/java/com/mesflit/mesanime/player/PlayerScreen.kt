@@ -28,7 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ClosedCaptionDisabled
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
@@ -36,6 +40,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
@@ -128,8 +134,13 @@ fun MesAnimePlayer(
     onSaveProgress: (positionSec: Double, durationSec: Double) -> Unit,
     onPositionChanged: (positionSec: Int) -> Unit,
     onRetryKey: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    seekSeconds: Int = 10,
+    autoNextCountdown: Int = 5,
+    resumePlayback: Boolean = true
 ) {
+    val latestSeekMs by rememberUpdatedState(seekSeconds * 1000L)
+    val latestCountdown by rememberUpdatedState(autoNextCountdown)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -261,7 +272,7 @@ fun MesAnimePlayer(
             .build()
 
         val resumeMs = savedProgress?.let { prog ->
-            if (prog.isInProgress) (prog.t * 1000.0).toLong() else 0L
+            if (resumePlayback && prog.isInProgress) (prog.t * 1000.0).toLong() else 0L
         } ?: 0L
 
         exoPlayer.stop()
@@ -298,7 +309,7 @@ fun MesAnimePlayer(
                     val durSec = (exoPlayer.duration.coerceAtLeast(1000L)) / 1000.0
                     latestSaveProgress(durSec, durSec)
                     if (latestAutoNext && latestHasNext) {
-                        countdownSec = 5
+                        countdownSec = latestCountdown
                     }
                 }
             }
@@ -424,14 +435,15 @@ fun MesAnimePlayer(
                     onDoubleTap = { offset ->
                         countdownSec = null
                         val forward = offset.x >= size.width / 2f
-                        val deltaMs = if (forward) 10_000L else -10_000L
+                        val deltaMs = if (forward) latestSeekMs else -latestSeekMs
                         val target = (exoPlayer.currentPosition + deltaMs)
                             .coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
                         exoPlayer.seekTo(target)
                         currentPositionMs = target
                         sliderPositionMs = target.toFloat()
                         seekFeedbackRight = forward
-                        seekFeedbackText = if (forward) "+10 sn" else "-10 sn"
+                        val secs = latestSeekMs / 1000L
+                        seekFeedbackText = if (forward) "+$secs sn" else "-$secs sn"
                         seekFeedbackSeq++
                     }
                 )
@@ -699,7 +711,7 @@ fun MesAnimePlayer(
                 ) {
                     IconButton(
                         onClick = {
-                            val t = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                            val t = (exoPlayer.currentPosition - seekSeconds * 1000L).coerceAtLeast(0L)
                             exoPlayer.seekTo(t)
                             currentPositionMs = t
                             sliderPositionMs = t.toFloat()
@@ -710,8 +722,13 @@ fun MesAnimePlayer(
                             .background(Color.Black.copy(alpha = 0.45f))
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Replay10,
-                            contentDescription = "10 sn geri",
+                            imageVector = when (seekSeconds) {
+                                5 -> Icons.Default.Replay5
+                                10 -> Icons.Default.Replay10
+                                30 -> Icons.Default.Replay30
+                                else -> Icons.Default.FastRewind
+                            },
+                            contentDescription = "$seekSeconds sn geri",
                             tint = Color.White,
                             modifier = Modifier.size(28.dp)
                         )
@@ -743,7 +760,7 @@ fun MesAnimePlayer(
 
                     IconButton(
                         onClick = {
-                            val t = (exoPlayer.currentPosition + 10_000L)
+                            val t = (exoPlayer.currentPosition + seekSeconds * 1000L)
                                 .coerceAtMost(exoPlayer.duration.coerceAtLeast(0L))
                             exoPlayer.seekTo(t)
                             currentPositionMs = t
@@ -755,8 +772,13 @@ fun MesAnimePlayer(
                             .background(Color.Black.copy(alpha = 0.45f))
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Forward10,
-                            contentDescription = "10 sn ileri",
+                            imageVector = when (seekSeconds) {
+                                5 -> Icons.Default.Forward5
+                                10 -> Icons.Default.Forward10
+                                30 -> Icons.Default.Forward30
+                                else -> Icons.Default.FastForward
+                            },
+                            contentDescription = "$seekSeconds sn ileri",
                             tint = Color.White,
                             modifier = Modifier.size(28.dp)
                         )
@@ -879,7 +901,10 @@ fun MesAnimePlayer(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         LinearProgressIndicator(
-                            progress = { (5 - left).coerceIn(0, 5) / 5f },
+                            progress = {
+                                val total = autoNextCountdown.coerceAtLeast(1)
+                                (total - left).coerceIn(0, total) / total.toFloat()
+                            },
                             color = MesColors.Accent,
                             trackColor = MesColors.ProgressTrack,
                             modifier = Modifier

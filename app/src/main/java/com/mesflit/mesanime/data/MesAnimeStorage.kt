@@ -33,6 +33,14 @@ data class StorageState(
 
     fun lastEpisodeId(animeId: String): String? = lastEpisodeByAnime[animeId]
 
+    /** Total number of episodes marked as watched (≥90%), across all animes. */
+    val totalWatchedEpisodes: Int
+        get() = progressByKey.values.count { it.isWatched }
+
+    /** Approximate total watch time in seconds (sum of saved positions). */
+    val totalWatchSeconds: Long
+        get() = progressByKey.values.sumOf { it.t.coerceAtMost(it.d).toLong() }
+
     fun watchedCount(anime: Anime): Int =
         anime.episodes.count { isWatched(anime.id, it.id) }
 
@@ -191,6 +199,31 @@ class MesAnimeStorage(context: Context) {
 
     fun setPlaybackSpeed(speed: Float) {
         putMa("speed", json.encodeToString(speed))
+    }
+
+    /** Removes all watch progress and "last episode" markers. */
+    fun clearHistory() {
+        val editor = prefs.edit()
+        prefs.all.keys
+            .filter { it.startsWith("ma:p:") || it.startsWith("ma:last:") }
+            .forEach { editor.remove(it) }
+        editor.apply()
+        _state.value = readSnapshot()
+    }
+
+    fun clearFavorites() {
+        removeMa("favs")
+    }
+
+    /** Resets player preferences shared with the web app (subtitle, quality, speed, auto-next). */
+    fun resetPlayerPreferences() {
+        prefs.edit()
+            .remove("ma:subLang")
+            .remove("ma:quality")
+            .remove("ma:speed")
+            .remove("ma:autoNext")
+            .apply()
+        _state.value = readSnapshot()
     }
 
     fun exportSyncCode(): Pair<String, Int> {

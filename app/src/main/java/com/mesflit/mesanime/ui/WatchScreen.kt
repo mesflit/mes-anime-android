@@ -79,6 +79,7 @@ import com.mesflit.mesanime.data.Anime
 import com.mesflit.mesanime.data.Episode
 import com.mesflit.mesanime.data.MesAnimeRepository
 import com.mesflit.mesanime.data.StorageState
+import com.mesflit.mesanime.data.AppSettings
 import com.mesflit.mesanime.player.MesAnimePlayer
 import com.mesflit.mesanime.ui.theme.MesColors
 import okhttp3.OkHttpClient
@@ -103,7 +104,8 @@ fun WatchScreen(
     onSelectSpeed: (Float) -> Unit,
     onToggleAutoNext: (Boolean) -> Unit,
     onSaveProgress: (String, String, Double, Double) -> Unit,
-    onRetryKey: () -> Unit
+    onRetryKey: () -> Unit,
+    settings: AppSettings = AppSettings()
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -222,6 +224,9 @@ fun WatchScreen(
             onSaveProgress = { pos, dur -> onSaveProgress(anime.id, episode.id, pos, dur) },
             onPositionChanged = { sec -> livePositionSec = sec },
             onRetryKey = onRetryKey,
+            seekSeconds = settings.seekSeconds,
+            autoNextCountdown = settings.autoNextCountdown,
+            resumePlayback = settings.resumePlayback,
             modifier = if (isFullscreen) {
                 Modifier.fillMaxSize()
             } else {

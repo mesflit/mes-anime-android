@@ -16,8 +16,8 @@ android {
         applicationId = "com.mesflit.mesanime"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         val secretKey = System.getenv("VIDEO_SECRET_KEY")?.trim().orEmpty()
         buildConfigField("String", "VIDEO_SECRET_KEY", "\"${escapeBuildConfigString(secretKey)}\"")

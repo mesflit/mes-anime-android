@@ -9,6 +9,9 @@
 - **Çoklu Kalite & Altyazı**: `variants` (ör. 1080p + 480p) varsa otomatik adaptif akış (`Otomatik`) ve manuel çözünürlük seçimi, WebVTT altyazı seçimi (`Türkçe`, `İngilizce`, `Kapalı`) ve oynatma hızı (`0.5x–2x`).
 - **Gelişmiş Oynatıcı Kontrolleri**: Çift dokunma ile ±10 sn sarma, tam ekran yatay mod, kaldığın yerden devam etme, 5 sn geri sayımlı otomatik sonraki bölüm.
 - **İzleme Geçmişi & Web Uyumlu Aktarım (`MA1:`)**: Favoriler, "İzlemeye Devam Et", izlendi işareti, sezon sekmeleri, bölüm arama (liste/ızgara görünümü) ve `mes-anime` web sitesiyle birebir uyumlu `MA1:` aktarım kodu ile cihazlar arası yedekleme/içe aktarma.
+- **Ayarlar**: Varsayılan altyazı/kalite/hız, çift dokunma sarma süresi (5–30 sn), otomatik sonraki bölüm geri sayımı, kaldığın yerden devam, vurgu rengi temaları, kart boyutu, "İzlemeye Devam Et" görünürlüğü; izleme geçmişi/favori/önbellek temizleme, video anahtarını yenileme, ayarları sıfırlama ve uygulamayı paylaşma.
+- **Hakkında**: Sürüm bilgisi, izleme istatistikleri (izlenen bölüm, toplam süre, otaku seviyesi), bağlantılar ve açık kaynak kütüphaneler.
+- **Gizli sürprizler 🥚**: Uygulamada 6 gizli sır var; bulduklarını Hakkında sayfasında görebilirsin. (İpucu: sabırlı ol ve logoyu sev.)
 
 ## Derleme ve Test
 

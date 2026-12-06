@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.StarOutline
@@ -68,6 +69,11 @@ import coil.compose.AsyncImage
 import com.mesflit.mesanime.data.Anime
 import com.mesflit.mesanime.data.ContinueWatchingItem
 import com.mesflit.mesanime.data.StorageState
+import com.mesflit.mesanime.data.AppSettings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.rotate
 import com.mesflit.mesanime.ui.theme.MesColors
 import java.util.Locale
 
@@ -87,8 +93,19 @@ fun HomeScreen(
     onToggleFavorite: (String) -> Unit,
     onRemoveContinueWatching: (String, String) -> Unit,
     onOpenSync: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    settings: AppSettings = AppSettings(),
+    logoSpinSeq: Int = 0,
+    onOpenSettings: () -> Unit = {},
+    onLogoLongPress: () -> Unit = {}
 ) {
+    val logoRotation = remember { Animatable(0f) }
+    LaunchedEffect(logoSpinSeq) {
+        if (logoSpinSeq > 0) {
+            logoRotation.animateTo(logoRotation.value + 360f, tween(700))
+        }
+    }
+
     var searchOpen by remember { mutableStateOf(searchQuery.isNotEmpty()) }
 
     val continueItems = remember(animes, storageState) {
@@ -153,10 +170,14 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // MesAnime Logo
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.longPressable(onLogoLongPress)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(30.dp)
+                                .rotate(logoRotation.value)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     Brush.linearGradient(
@@ -214,6 +235,14 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Yenile",
+                            tint = MesColors.TextPrimary
+                        )
+                    }
+
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Ayarlar",
                             tint = MesColors.TextPrimary
                         )
                     }
@@ -304,14 +333,14 @@ fun HomeScreen(
 
             else -> {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 155.dp),
+                    columns = GridCells.Adaptive(minSize = settings.gridSize.minCardDp.dp),
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     // Continue Watching Section
-                    if (continueItems.isNotEmpty() && searchQuery.isBlank() && effectiveFilter == "all") {
+                    if (settings.showContinueWatching && continueItems.isNotEmpty() && searchQuery.isBlank() && effectiveFilter == "all") {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Column {
                                 Text(
