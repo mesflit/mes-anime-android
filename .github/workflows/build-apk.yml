@@ -3,6 +3,8 @@ name: Build Debug APK
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -24,8 +26,10 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+      - name: Run Unit Tests & Build Debug APK
+        env:
+          VIDEO_SECRET_KEY: ${{ secrets.VIDEO_SECRET_KEY }}
+        run: gradle testDebugUnitTest assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

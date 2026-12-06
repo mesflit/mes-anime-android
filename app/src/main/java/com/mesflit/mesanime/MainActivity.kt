@@ -2,65 +2,97 @@ package com.mesflit.mesanime
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-
-data class Episode(val title: String, val hlsUrl: String, val vttUrl: String?)
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mesflit.mesanime.ui.HomeScreen
+import com.mesflit.mesanime.ui.MesAnimeViewModel
+import com.mesflit.mesanime.ui.SyncDialog
+import com.mesflit.mesanime.ui.WatchScreen
+import com.mesflit.mesanime.ui.theme.MesAnimeTheme
+import com.mesflit.mesanime.ui.theme.MesColors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val episodes = listOf(
-            Episode(
-                title = "One-Punch Man S1E1",
-                hlsUrl = "https://mesflit.github.io/opm/s1e1/master.m3u8",
-                vttUrl = "https://mesflit.github.io/opm/s1e1/tr.vtt"
-            )
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
         setContent {
-            var activeEpisode by remember { mutableStateOf<Episode?>(null) }
-
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = Color(0xFF0F0F12)
-            ) {
-                if (activeEpisode != null) {
-                    PlayerScreen(
-                        hlsUrl = activeEpisode!!.hlsUrl,
-                        vttUrl = activeEpisode!!.vttUrl
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(episodes) { ep ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1C22)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { activeEpisode = ep }
-                            ) {
-                                Text(
-                                    text = ep.title,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+            MesAnimeTheme {
+                MesAnimeApp()
             }
+        }
+    }
+}
+
+@Composable
+private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsState()
+    val storageState by viewModel.storageState.collectAsState()
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MesColors.Background
+    ) {
+        val watch = uiState.activeWatch
+        val watchedAnime = watch?.let { w -> uiState.animes.firstOrNull { it.id == w.animeId } }
+
+        if (watch != null && watchedAnime != null) {
+            WatchScreen(
+                anime = watchedAnime,
+                episodeIndex = watch.episodeIndex,
+                storageState = storageState,
+                aesKey = uiState.aesKey,
+                keyError = uiState.keyError,
+                httpClient = viewModel.httpClient,
+                onSelectEpisode = viewModel::selectEpisode,
+                onBackToHome = viewModel::closeWatch,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onToggleWatched = viewModel::setWatched,
+                onSelectSubtitleLang = viewModel::setSubtitleLang,
+                onSelectQualityHeight = viewModel::setPreferredQualityHeight,
+                onSelectSpeed = viewModel::setPlaybackSpeed,
+                onToggleAutoNext = viewModel::setAutoNext,
+                onSaveProgress = viewModel::saveProgress,
+                onRetryKey = { viewModel.ensureAesKey(forceRefresh = true) }
+            )
+        } else {
+            HomeScreen(
+                animes = uiState.animes,
+                isLoading = uiState.isLoading,
+                errorMessage = uiState.errorMessage,
+                storageState = storageState,
+                searchQuery = uiState.searchQuery,
+                activeFilter = uiState.activeFilter,
+                onSearchQueryChange = viewModel::onSearchQueryChange,
+                onFilterChange = viewModel::onFilterChange,
+                onOpenAnime = viewModel::openAnime,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onRemoveContinueWatching = viewModel::removeProgress,
+                onOpenSync = { viewModel.setSyncDialogVisible(true) },
+                onRefresh = {
+                    viewModel.loadCatalog()
+                    viewModel.ensureAesKey(forceRefresh = false)
+                }
+            )
+        }
+
+        if (uiState.showSyncDialog) {
+            SyncDialog(
+                onDismiss = { viewModel.setSyncDialogVisible(false) },
+                onExportCode = viewModel::exportSyncCode,
+                onImportCode = viewModel::importSyncCode
+            )
         }
     }
 }
