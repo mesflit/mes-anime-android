@@ -16,11 +16,34 @@ android {
         applicationId = "com.mesflit.mesanime"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
 
         val secretKey = System.getenv("VIDEO_SECRET_KEY")?.trim().orEmpty()
         buildConfigField("String", "VIDEO_SECRET_KEY", "\"${escapeBuildConfigString(secretKey)}\"")
+    }
+
+    // Release signing: CI writes the keystore from the ANDROID_KEYSTORE_BASE64 secret and
+    // passes its path and passwords through these environment variables.
+    val releaseKeystorePath = System.getenv("RELEASE_KEYSTORE_PATH")?.trim().orEmpty()
+    val hasReleaseKeystore = releaseKeystorePath.isNotEmpty() && file(releaseKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else null
+        }
     }
 
     buildFeatures {
