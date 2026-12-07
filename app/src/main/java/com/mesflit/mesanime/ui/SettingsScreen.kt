@@ -60,6 +60,7 @@ import com.mesflit.mesanime.data.AccentTheme
 import com.mesflit.mesanime.data.AppSettings
 import com.mesflit.mesanime.data.GridSize
 import com.mesflit.mesanime.data.StorageState
+import com.mesflit.mesanime.download.DownloadRules
 import com.mesflit.mesanime.ui.theme.MesColors
 
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -95,7 +96,12 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onClearFavorites: () -> Unit,
     onRefreshKey: () -> Unit,
-    onResetSettings: () -> Unit
+    onResetSettings: () -> Unit,
+    wifiOnlyDownloads: Boolean = false,
+    downloadBytes: Long = 0L,
+    downloadCount: Int = 0,
+    onSetWifiOnlyDownloads: (Boolean) -> Unit = {},
+    onOpenDownloads: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -207,6 +213,25 @@ fun SettingsScreen(
                             onCheckedChange = onSetSakuraRain
                         )
                     }
+                }
+            }
+
+            // ---------------- İndirmeler ----------------
+            item { SectionHeader("📥  İndirmeler") }
+            item {
+                SettingsCard {
+                    ActionRow(
+                        title = "İndirilenler",
+                        subtitle = "$downloadCount indirme · ${DownloadRules.formatBytes(downloadBytes)}",
+                        onClick = onOpenDownloads
+                    )
+                    RowDivider()
+                    SwitchRow(
+                        title = "Yalnızca Wi-Fi ile indir",
+                        subtitle = "Mobil veride indirmeler bekletilir",
+                        checked = wifiOnlyDownloads,
+                        onCheckedChange = onSetWifiOnlyDownloads
+                    )
                 }
             }
 

@@ -21,6 +21,11 @@ import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import android.widget.Toast
+import com.mesflit.mesanime.data.Episode
+import com.mesflit.mesanime.download.DownloadItem
+import com.mesflit.mesanime.download.DownloadRules
+import com.mesflit.mesanime.download.MesDownloads
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +39,7 @@ data class ActiveWatch(
     val episodeIndex: Int
 )
 
-enum class AppScreen { HOME, SETTINGS, ABOUT }
+enum class AppScreen { HOME, SETTINGS, ABOUT, DOWNLOADS }
 
 /** A short celebratory popup shown when an easter egg fires. */
 data class EggPopup(
@@ -88,6 +93,8 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     private var nightOwlShownThisSession = false
 
+    val downloads: MesDownloads = MesDownloads.get(application)
+
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -140,6 +147,7 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(keyError = null) }
             runCatching { repository.getAesKey(forceRefresh = forceRefresh) }
                 .onSuccess { key ->
+                    downloads.aesKey = key.copyOf()
                     _uiState.update { it.copy(aesKey = key, keyError = null) }
                 }
                 .onFailure { err ->
@@ -184,7 +192,7 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     fun selectEpisode(episodeIndex: Int) {
         val watch = _uiState.value.activeWatch ?: return
-        val anime = _uiState.value.animes.firstOrNull { it.id == watch.animeId } ?: return
+        val anime = findAnime(watch.animeId) ?: return
         if (anime.episodes.isEmpty()) return
         val safeIdx = episodeIndex.coerceIn(0, anime.episodes.lastIndex)
         storage.setLastEpisode(anime.id, anime.episodes[safeIdx].id)
@@ -235,6 +243,44 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     fun importSyncCode(raw: String): Result<Int> = runCatching {
         storage.importSyncCode(raw)
+    }
+
+    // ---- Downloads ----
+
+    /** Catalog anime if available, otherwise one rebuilt from completed downloads (offline). */
+    fun findAnime(animeId: String): Anime? =
+        _uiState.value.animes.firstOrNull { it.id == animeId }
+            ?: DownloadRules.offlineAnimes(downloads.items.value).firstOrNull { it.id == animeId }
+
+    fun downloadEpisodes(anime: Anime, episodes: List<Episode>, targetHeight: Int) {
+        viewModelScope.launch {
+            if (downloads.aesKey == null) {
+                runCatching { repository.getAesKey(forceRefresh = false) }
+                    .onSuccess { downloads.aesKey = it.copyOf() }
+            }
+            var failed: String? = null
+            var queued = 0
+            for (ep in episodes) {
+                val quality = DownloadRules.pickQuality(ep.allQualityLevels(), targetHeight) ?: continue
+                downloads.enqueue(anime, ep, quality)
+                    .onSuccess { queued++ }
+                    .onFailure { failed = it.message }
+            }
+            val msg = when {
+                failed != null && queued == 0 -> "İndirme başlatılamadı: $failed"
+                queued == 1 -> "İndirme başladı"
+                else -> "$queued bölüm indirme sırasına eklendi"
+            }
+            Toast.makeText(getApplication<Application>(), msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun playDownload(item: DownloadItem) {
+        val anime = findAnime(item.meta.animeId) ?: return
+        val idx = anime.episodes.indexOfFirst { it.id == item.meta.episodeId }
+        if (idx < 0) return
+        _uiState.update { it.copy(screen = AppScreen.DOWNLOADS) }
+        openAnime(anime, idx)
     }
 
     // ---- Navigation ----

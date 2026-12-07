@@ -80,6 +80,21 @@ import com.mesflit.mesanime.data.Episode
 import com.mesflit.mesanime.data.MesAnimeRepository
 import com.mesflit.mesanime.data.StorageState
 import com.mesflit.mesanime.data.AppSettings
+import com.mesflit.mesanime.download.DownloadItem
+import com.mesflit.mesanime.download.DownloadMeta
+import com.mesflit.mesanime.download.DownloadStatus
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import com.mesflit.mesanime.player.MesAnimePlayer
 import com.mesflit.mesanime.ui.theme.MesColors
 import okhttp3.OkHttpClient
@@ -105,7 +120,10 @@ fun WatchScreen(
     onToggleAutoNext: (Boolean) -> Unit,
     onSaveProgress: (String, String, Double, Double) -> Unit,
     onRetryKey: () -> Unit,
-    settings: AppSettings = AppSettings()
+    settings: AppSettings = AppSettings(),
+    downloadItems: List<DownloadItem> = emptyList(),
+    onDownloadEpisodes: (episodes: List<Episode>, targetHeight: Int) -> Unit = { _, _ -> },
+    onOpenDownloads: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -179,6 +197,38 @@ fun WatchScreen(
 
     BackHandler(onBack = ::handleBack)
 
+    val downloadById = remember(downloadItems) { downloadItems.associateBy { it.id } }
+    fun downloadOf(ep: Episode): DownloadItem? = downloadById[DownloadMeta.idFor(anime.id, ep.id)]
+    val currentDownload = downloadOf(episode)
+    val offlineMeta = currentDownload?.takeIf { it.isCompleted }?.meta
+
+    // Episodes waiting for a quality choice before downloading
+    var pendingDownload by remember { mutableStateOf<List<Episode>?>(null) }
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Downloads work either way; the permission only shows progress notifications. */ }
+
+    fun requestDownload(episodes: List<Episode>) {
+        val targets = episodes.filter { ep ->
+            val st = downloadOf(ep)?.status
+            st == null || st == DownloadStatus.FAILED
+        }
+        if (targets.isEmpty()) {
+            onOpenDownloads()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val heights = targets.flatMap { ep -> ep.allQualityLevels().map { it.heightPx } }
+            .filter { it > 0 }.distinct()
+        if (heights.size <= 1) {
+            onDownloadEpisodes(targets, 0)
+        } else {
+            pendingDownload = targets
+        }
+    }
+
     val isFav = storageState.isFavorite(anime.id)
     val isWatched = storageState.isWatched(anime.id, episode.id)
     val savedProgress = storageState.progressOf(anime.id, episode.id)
@@ -227,6 +277,7 @@ fun WatchScreen(
             seekSeconds = settings.seekSeconds,
             autoNextCountdown = settings.autoNextCountdown,
             resumePlayback = settings.resumePlayback,
+            offlineMeta = offlineMeta,
             modifier = if (isFullscreen) {
                 Modifier.fillMaxSize()
             } else {
@@ -312,6 +363,35 @@ fun WatchScreen(
                             )
                         }
                         item {
+                            val (dlText, dlIcon, dlColor) = when (currentDownload?.status) {
+                                DownloadStatus.COMPLETED -> Triple("İndirildi", Icons.Default.DownloadDone, MesColors.OkGreen)
+                                DownloadStatus.DOWNLOADING -> Triple(
+                                    "%${(currentDownload?.percent ?: 0f).coerceAtLeast(0f).toInt()}",
+                                    Icons.Default.Download, MesColors.Accent
+                                )
+                                DownloadStatus.QUEUED, DownloadStatus.WAITING_NETWORK ->
+                                    Triple("Sırada", Icons.Default.Schedule, MesColors.Accent)
+                                DownloadStatus.PAUSED -> Triple("Duraklatıldı", Icons.Default.PauseCircle, null)
+                                DownloadStatus.FAILED -> Triple("Tekrar indir", Icons.Default.ErrorOutline, Color(0xFFFF6B6B))
+                                else -> Triple("İndir", Icons.Default.Download, null)
+                            }
+                            ActionPill(
+                                text = dlText,
+                                icon = dlIcon,
+                                accentColor = dlColor,
+                                onClick = { requestDownload(listOf(episode)) }
+                            )
+                        }
+                        if (visibleEpisodes.size > 1) {
+                            item {
+                                ActionPill(
+                                    text = if (seasons.size > 1) "Sezonu indir" else "Tümünü indir",
+                                    icon = Icons.Default.Download,
+                                    onClick = { requestDownload(visibleEpisodes.map { it.second }) }
+                                )
+                            }
+                        }
+                        item {
                             ActionPill(
                                 text = "Paylaş",
                                 icon = Icons.Default.Share,
@@ -346,7 +426,7 @@ fun WatchScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Otomatik sonraki bölüm (5 sn geri sayım)",
+                                text = "Otomatik sonraki bölüm (${settings.autoNextCountdown} sn geri sayım)",
                                 color = MesColors.TextMuted,
                                 fontSize = 13.sp
                             )
@@ -492,6 +572,7 @@ fun WatchScreen(
                                     isActive = active,
                                     isWatched = epWatched,
                                     progressPercent = epProg?.percent ?: 0,
+                                    isDownloaded = downloadOf(ep)?.isCompleted == true,
                                     onClick = { onSelectEpisode(idx) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -510,11 +591,153 @@ fun WatchScreen(
                             isActive = active,
                             isWatched = epProg?.isWatched == true,
                             progressPercent = epProg?.percent ?: 0,
+                            download = downloadOf(ep),
+                            onDownload = { requestDownload(listOf(ep)) },
                             onClick = { onSelectEpisode(idx) }
                         )
                     }
                 }
             }
+        }
+    }
+
+    pendingDownload?.let { targets ->
+        DownloadQualityDialog(
+            episodes = targets,
+            preferredHeight = storageState.preferredQualityHeight,
+            onDismiss = { pendingDownload = null },
+            onConfirm = { height ->
+                pendingDownload = null
+                onDownloadEpisodes(targets, height)
+            }
+        )
+    }
+}
+
+@Composable
+private fun DownloadQualityDialog(
+    episodes: List<Episode>,
+    preferredHeight: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val heights = remember(episodes) {
+        episodes.flatMap { ep -> ep.allQualityLevels().map { it.heightPx } }
+            .filter { it > 0 }.distinct().sortedDescending()
+    }
+    var selected by remember {
+        mutableIntStateOf(heights.firstOrNull { it == preferredHeight } ?: heights.firstOrNull() ?: 0)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MesColors.Card,
+        title = {
+            Text(
+                text = if (episodes.size == 1) "Bölümü indir" else "${episodes.size} bölümü indir",
+                color = MesColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Kalite seç. Yüksek kalite daha fazla yer kaplar.",
+                    color = MesColors.TextMuted,
+                    fontSize = 13.sp
+                )
+                heights.forEach { h ->
+                    val isSel = h == selected
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSel) MesColors.Accent.copy(alpha = 0.18f) else MesColors.CardElevated,
+                        border = BorderStroke(1.dp, if (isSel) MesColors.Accent else MesColors.Border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selected = h }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${h}p",
+                                color = MesColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = when {
+                                    h >= 1080 -> "Full HD"
+                                    h >= 720 -> "HD"
+                                    else -> "Az yer kaplar"
+                                },
+                                color = MesColors.TextMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(selected) }) {
+                Text("İndir", color = MesColors.Accent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Vazgeç", color = MesColors.TextMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun DownloadIndicator(download: DownloadItem?, onDownload: () -> Unit) {
+    when (download?.status) {
+        DownloadStatus.COMPLETED -> Icon(
+            imageVector = Icons.Default.DownloadDone,
+            contentDescription = "İndirildi",
+            tint = MesColors.OkGreen,
+            modifier = Modifier.padding(start = 8.dp).size(20.dp)
+        )
+        DownloadStatus.DOWNLOADING -> {
+            val p = download?.percent ?: -1f
+            if (p >= 0f) {
+                CircularProgressIndicator(
+                    progress = { p / 100f },
+                    color = MesColors.Accent,
+                    trackColor = MesColors.ProgressTrack,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.padding(start = 8.dp).size(20.dp)
+                )
+            } else {
+                CircularProgressIndicator(
+                    color = MesColors.Accent,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.padding(start = 8.dp).size(20.dp)
+                )
+            }
+        }
+        DownloadStatus.QUEUED, DownloadStatus.WAITING_NETWORK, DownloadStatus.REMOVING -> Icon(
+            imageVector = Icons.Default.Schedule,
+            contentDescription = "Sırada",
+            tint = MesColors.TextMuted,
+            modifier = Modifier.padding(start = 8.dp).size(20.dp)
+        )
+        DownloadStatus.PAUSED -> Icon(
+            imageVector = Icons.Default.PauseCircle,
+            contentDescription = "Duraklatıldı",
+            tint = MesColors.TextMuted,
+            modifier = Modifier.padding(start = 8.dp).size(20.dp)
+        )
+        DownloadStatus.FAILED, null -> IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = if (download == null) Icons.Default.Download else Icons.Default.ErrorOutline,
+                contentDescription = "İndir",
+                tint = if (download == null) MesColors.TextMuted else Color(0xFFFF6B6B),
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -673,6 +896,8 @@ private fun EpisodeListCard(
     isActive: Boolean,
     isWatched: Boolean,
     progressPercent: Int,
+    download: DownloadItem?,
+    onDownload: () -> Unit,
     onClick: () -> Unit
 ) {
     val borderColor = when {
@@ -748,6 +973,8 @@ private fun EpisodeListCard(
                         fontWeight = FontWeight.Medium
                     )
                 }
+
+                DownloadIndicator(download = download, onDownload = onDownload)
             }
 
             if (progressPercent > 0) {
@@ -771,6 +998,7 @@ private fun EpisodeGridTile(
     isActive: Boolean,
     isWatched: Boolean,
     progressPercent: Int,
+    isDownloaded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -810,6 +1038,17 @@ private fun EpisodeGridTile(
                     tint = MesColors.OkGreen,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(12.dp)
+                )
+            }
+            if (isDownloaded) {
+                Icon(
+                    imageVector = Icons.Default.DownloadDone,
+                    contentDescription = "İndirildi",
+                    tint = if (isActive) Color.White else MesColors.OkGreen,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
                         .padding(4.dp)
                         .size(12.dp)
                 )

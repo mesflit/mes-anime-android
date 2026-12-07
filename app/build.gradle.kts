@@ -16,8 +16,8 @@ android {
         applicationId = "com.mesflit.mesanime"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         val secretKey = System.getenv("VIDEO_SECRET_KEY")?.trim().orEmpty()
         buildConfigField("String", "VIDEO_SECRET_KEY", "\"${escapeBuildConfigString(secretKey)}\"")
@@ -41,6 +41,8 @@ dependencies {
     val media3Version = "1.4.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
+    implementation("androidx.media3:media3-database:$media3Version")
+    implementation("androidx.media3:media3-datasource:$media3Version")
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
 

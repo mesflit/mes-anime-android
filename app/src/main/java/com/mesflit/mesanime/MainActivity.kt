@@ -20,6 +20,9 @@ import com.mesflit.mesanime.ui.EggPopupHost
 import com.mesflit.mesanime.ui.HomeScreen
 import com.mesflit.mesanime.ui.SakuraRain
 import com.mesflit.mesanime.ui.SettingsScreen
+import com.mesflit.mesanime.ui.DownloadsScreen
+import com.mesflit.mesanime.download.DownloadRules
+import androidx.compose.runtime.remember
 import com.mesflit.mesanime.ui.MesAnimeViewModel
 import com.mesflit.mesanime.ui.SyncDialog
 import com.mesflit.mesanime.ui.WatchScreen
@@ -48,6 +51,9 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsState()
     val storageState by viewModel.storageState.collectAsState()
     val settings by viewModel.settings.collectAsState()
+    val downloadItems by viewModel.downloads.items.collectAsState()
+    val downloadBytes by viewModel.downloads.usedBytes.collectAsState()
+    val wifiOnly by viewModel.downloads.wifiOnly.collectAsState()
 
     SideEffect { MesColors.accentTheme = settings.accent }
 
@@ -57,7 +63,11 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
             color = MesColors.Background
         ) {
             val watch = uiState.activeWatch
-            val watchedAnime = watch?.let { w -> uiState.animes.firstOrNull { it.id == w.animeId } }
+            val offlineAnimes = remember(downloadItems) { DownloadRules.offlineAnimes(downloadItems) }
+            val watchedAnime = watch?.let { w ->
+                uiState.animes.firstOrNull { it.id == w.animeId }
+                    ?: offlineAnimes.firstOrNull { it.id == w.animeId }
+            }
 
             if (watch != null && watchedAnime != null) {
                 WatchScreen(
@@ -77,7 +87,28 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
                     onToggleAutoNext = viewModel::setAutoNext,
                     onSaveProgress = viewModel::saveProgress,
                     onRetryKey = { viewModel.ensureAesKey(forceRefresh = true) },
-                    settings = settings
+                    settings = settings,
+                    downloadItems = downloadItems,
+                    onDownloadEpisodes = { episodes, height ->
+                        viewModel.downloadEpisodes(watchedAnime, episodes, height)
+                    },
+                    onOpenDownloads = {
+                        viewModel.closeWatch()
+                        viewModel.navigate(AppScreen.DOWNLOADS)
+                    }
+                )
+            } else if (uiState.screen == AppScreen.DOWNLOADS) {
+                DownloadsScreen(
+                    items = downloadItems,
+                    usedBytes = downloadBytes,
+                    wifiOnly = wifiOnly,
+                    onBack = { viewModel.navigate(AppScreen.HOME) },
+                    onPlay = viewModel::playDownload,
+                    onPause = viewModel.downloads::pause,
+                    onResume = viewModel.downloads::resume,
+                    onRetry = viewModel.downloads::retry,
+                    onRemove = viewModel.downloads::remove,
+                    onRemoveAll = viewModel.downloads::removeAll
                 )
             } else if (uiState.screen == AppScreen.SETTINGS) {
                 SettingsScreen(
@@ -101,7 +132,12 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
                     onClearHistory = viewModel::clearHistory,
                     onClearFavorites = viewModel::clearFavorites,
                     onRefreshKey = { viewModel.ensureAesKey(forceRefresh = true) },
-                    onResetSettings = viewModel::resetAllSettings
+                    onResetSettings = viewModel::resetAllSettings,
+                    wifiOnlyDownloads = wifiOnly,
+                    downloadBytes = downloadBytes,
+                    downloadCount = downloadItems.size,
+                    onSetWifiOnlyDownloads = viewModel.downloads::setWifiOnly,
+                    onOpenDownloads = { viewModel.navigate(AppScreen.DOWNLOADS) }
                 )
             } else if (uiState.screen == AppScreen.ABOUT) {
                 AboutScreen(
@@ -134,6 +170,8 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
                     settings = settings,
                     logoSpinSeq = uiState.logoSpinSeq,
                     onOpenSettings = { viewModel.navigate(AppScreen.SETTINGS) },
+                    onOpenDownloads = { viewModel.navigate(AppScreen.DOWNLOADS) },
+                    activeDownloadCount = downloadItems.count { it.isActive },
                     onLogoLongPress = viewModel::onLogoLongPress
                 )
             }

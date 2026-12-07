@@ -92,12 +92,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.mesflit.mesanime.data.Episode
+import com.mesflit.mesanime.download.DownloadMeta
+import com.mesflit.mesanime.download.MesDownloads
 import com.mesflit.mesanime.data.EpisodeProgress
 import com.mesflit.mesanime.ui.theme.MesColors
 import kotlinx.coroutines.delay
@@ -137,8 +138,12 @@ fun MesAnimePlayer(
     modifier: Modifier = Modifier,
     seekSeconds: Int = 10,
     autoNextCountdown: Int = 5,
-    resumePlayback: Boolean = true
+    resumePlayback: Boolean = true,
+    offlineMeta: DownloadMeta? = null
 ) {
+    val isOffline = offlineMeta != null
+    // Offline episodes can play from the cached key even when the live key is unavailable.
+    val effectiveKeyError = if (isOffline) null else keyError
     val latestSeekMs by rememberUpdatedState(seekSeconds * 1000L)
     val latestCountdown by rememberUpdatedState(autoNextCountdown)
     val context = LocalContext.current
@@ -152,7 +157,7 @@ fun MesAnimePlayer(
     val latestSubtitleLang by rememberUpdatedState(subtitleLang)
     val latestQualityHeight by rememberUpdatedState(preferredQualityHeight)
 
-    val aesKeyRef = remember { AtomicReference<ByteArray>(ByteArray(16)) }
+    val aesKeyRef = remember { AtomicReference<ByteArray?>(null) }
     val masterPlaylists = remember { ConcurrentHashMap<String, String>() }
 
     LaunchedEffect(aesKey) {
@@ -162,11 +167,9 @@ fun MesAnimePlayer(
     }
 
     val exoPlayer = remember {
-        val okHttpFactory = OkHttpDataSource.Factory(httpClient)
-            .setUserAgent("MesAnime-Android/1.0")
-        val dataSourceFactory = MesAnimeDataSource.Factory(
-            upstreamFactory = okHttpFactory,
-            aesKeyProvider = { aesKeyRef.get().copyOf() },
+        val dataSourceFactory = MesDownloads.get(context).playbackDataSourceFactory(
+            client = httpClient,
+            aesKeyProvider = { aesKeyRef.get()?.copyOf() },
             masterPlaylistProvider = { uri -> masterPlaylists[uri.toString()] }
         )
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
@@ -239,14 +242,16 @@ fun MesAnimePlayer(
     }
 
     // Load episode whenever episode or AES key changes
-    LaunchedEffect(episode.id, aesKey) {
-        if (aesKey == null) return@LaunchedEffect
-        aesKeyRef.set(aesKey.copyOf())
+    LaunchedEffect(episode.id, aesKey, offlineMeta?.mediaUri) {
+        if (aesKey == null && !isOffline) return@LaunchedEffect
+        aesKeyRef.set(aesKey?.copyOf())
         playerError = null
         countdownSec = null
         isBuffering = true
 
-        val streamUri = if (episode.variants.isNotEmpty()) {
+        val streamUri = if (offlineMeta != null) {
+            Uri.parse(offlineMeta.mediaUri)
+        } else if (episode.variants.isNotEmpty()) {
             val masterUri = MasterPlaylistBuilder.masterUriFor(episode.id)
             masterPlaylists[masterUri] = MasterPlaylistBuilder.build(episode)
             Uri.parse(masterUri)
@@ -254,7 +259,8 @@ fun MesAnimePlayer(
             Uri.parse(episode.m3u8Url)
         }
 
-        val subtitles = episode.subtitles.map { sub ->
+        val subtitleSource = offlineMeta?.toOfflineEpisode()?.subtitles ?: episode.subtitles
+        val subtitles = subtitleSource.map { sub ->
             val isDefault = sub.lang.equals(subtitleLang, ignoreCase = true)
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
                 .setId(sub.lang)
@@ -506,7 +512,7 @@ fun MesAnimePlayer(
         }
 
         // Loading spinner while fetching key or buffering
-        if ((aesKey == null && keyError == null) || (isBuffering && playerError == null && countdownSec == null)) {
+        if ((aesKey == null && !isOffline && keyError == null) || (isBuffering && playerError == null && countdownSec == null)) {
             CircularProgressIndicator(
                 color = MesColors.Accent,
                 strokeWidth = 3.dp,
@@ -518,7 +524,7 @@ fun MesAnimePlayer(
 
         // Custom controls overlay
         AnimatedVisibility(
-            visible = controlsVisible && playerError == null && keyError == null && countdownSec == null,
+            visible = controlsVisible && playerError == null && effectiveKeyError == null && countdownSec == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -936,7 +942,7 @@ fun MesAnimePlayer(
         }
 
         // Error overlay (Key error or Playback error)
-        val displayedError = keyError ?: playerError
+        val displayedError = effectiveKeyError ?: playerError
         if (displayedError != null) {
             Box(
                 modifier = Modifier

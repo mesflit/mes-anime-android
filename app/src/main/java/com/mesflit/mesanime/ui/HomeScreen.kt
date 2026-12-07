@@ -32,7 +32,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,6 +100,8 @@ fun HomeScreen(
     settings: AppSettings = AppSettings(),
     logoSpinSeq: Int = 0,
     onOpenSettings: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    activeDownloadCount: Int = 0,
     onLogoLongPress: () -> Unit = {}
 ) {
     val logoRotation = remember { Animatable(0f) }
@@ -223,12 +228,22 @@ fun HomeScreen(
                         )
                     }
 
-                    IconButton(onClick = onOpenSync) {
-                        Icon(
-                            imageVector = Icons.Default.Sync,
-                            contentDescription = "İlerleme Aktar",
-                            tint = MesColors.TextPrimary
-                        )
+                    IconButton(onClick = onOpenDownloads) {
+                        BadgedBox(
+                            badge = {
+                                if (activeDownloadCount > 0) {
+                                    Badge(containerColor = MesColors.Accent) {
+                                        Text("$activeDownloadCount", color = Color.White, fontSize = 9.sp)
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = "İndirilenler",
+                                tint = MesColors.TextPrimary
+                            )
+                        }
                     }
 
                     IconButton(onClick = onRefresh) {
@@ -326,6 +341,10 @@ fun HomeScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = MesColors.Accent)
                         ) {
                             Text("Tekrar Dene", color = Color.White)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(onClick = onOpenDownloads) {
+                            Text("📥 İndirilenleri izle", color = MesColors.TextPrimary)
                         }
                     }
                 }

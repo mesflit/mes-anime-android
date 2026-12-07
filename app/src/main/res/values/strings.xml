@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">MesAnime</string>
+    <string name="download_channel_name">İndirmeler</string>
+    <string name="download_channel_description">Bölüm indirme ilerlemesi</string>
 </resources>

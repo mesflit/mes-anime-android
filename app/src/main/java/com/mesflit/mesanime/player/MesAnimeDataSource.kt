@@ -10,7 +10,8 @@ import androidx.media3.datasource.TransferListener
 
 /**
  * Custom Media3 DataSource that intercepts:
- * 1. HLS AES-128 key requests ending in "enc.key" -> serves the 16-byte SHA-256 derived key from memory.
+ * 1. HLS AES-128 key requests ending in "enc.key" -> serves the 16-byte SHA-256 derived key from memory
+ *    (when the provider returns null, the request falls through to upstream, e.g. the offline cache).
  * 2. Synthetic multivariant master playlist URIs ("mesanime://master/...") -> serves the in-memory #EXTM3U.
  *
  * All other requests (.m3u8 media playlists, .ts segments, .vtt subtitles) are delegated to the upstream HTTP DataSource.
@@ -18,7 +19,7 @@ import androidx.media3.datasource.TransferListener
 @OptIn(UnstableApi::class)
 class MesAnimeDataSource(
     private val upstream: DataSource,
-    private val aesKeyProvider: () -> ByteArray,
+    private val aesKeyProvider: () -> ByteArray?,
     private val masterPlaylistProvider: (Uri) -> String?
 ) : DataSource {
 
@@ -32,9 +33,10 @@ class MesAnimeDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         val uri = dataSpec.uri
+        val memoryKey = if (isEncryptionKeyUri(uri)) aesKeyProvider() else null
         val delegate: DataSource = when {
-            isEncryptionKeyUri(uri) -> {
-                ByteArrayDataSource(aesKeyProvider()).also { ds ->
+            memoryKey != null -> {
+                ByteArrayDataSource(memoryKey).also { ds ->
                     listeners.forEach { ds.addTransferListener(it) }
                 }
             }
@@ -70,7 +72,7 @@ class MesAnimeDataSource(
 
     class Factory(
         private val upstreamFactory: DataSource.Factory,
-        private val aesKeyProvider: () -> ByteArray,
+        private val aesKeyProvider: () -> ByteArray?,
         private val masterPlaylistProvider: (Uri) -> String?
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource = MesAnimeDataSource(
