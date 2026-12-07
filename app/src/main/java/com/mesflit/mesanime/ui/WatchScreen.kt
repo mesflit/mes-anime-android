@@ -88,6 +88,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PauseCircle
@@ -204,6 +205,7 @@ fun WatchScreen(
 
     // Episodes waiting for a quality choice before downloading
     var pendingDownload by remember { mutableStateOf<List<Episode>?>(null) }
+    var showComments by rememberSaveable(anime.id, episode.id) { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* Downloads work either way; the permission only shows progress notifications. */ }
@@ -390,6 +392,13 @@ fun WatchScreen(
                                     onClick = { requestDownload(visibleEpisodes.map { it.second }) }
                                 )
                             }
+                        }
+                        item {
+                            ActionPill(
+                                text = "Yorumlar",
+                                icon = Icons.Default.Forum,
+                                onClick = { showComments = true }
+                            )
                         }
                         item {
                             ActionPill(
@@ -599,6 +608,14 @@ fun WatchScreen(
                 }
             }
         }
+    }
+
+    if (showComments) {
+        CommentsSheet(
+            title = "${anime.title} — ${episode.title}",
+            term = GiscusConfig.termFor(anime.id, episode.id),
+            onDismiss = { showComments = false }
+        )
     }
 
     pendingDownload?.let { targets ->
