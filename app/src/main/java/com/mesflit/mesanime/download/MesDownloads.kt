@@ -17,9 +17,7 @@ import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Requirements
-import com.mesflit.mesanime.BuildConfig
 import com.mesflit.mesanime.data.Anime
-import com.mesflit.mesanime.data.CryptoManager
 import com.mesflit.mesanime.data.Episode
 import com.mesflit.mesanime.data.QualityVariant
 import com.mesflit.mesanime.player.MesAnimeDataSource
@@ -77,9 +75,9 @@ class MesDownloads private constructor(context: Context) {
     private val databaseProvider = StandaloneDatabaseProvider(appContext)
     private val cache = SimpleCache(File(rootDir, "media"), NoOpCacheEvictor(), databaseProvider)
 
-    /** AES key for downloads; updated by the ViewModel whenever a key is resolved. */
+    /** AES key for downloads; set by the ViewModel once the day's password has unlocked it. */
     @Volatile
-    var aesKey: ByteArray? = seedAesKey()
+    var aesKey: ByteArray? = null
 
     private val downloadUpstreamFactory: DataSource.Factory = MesAnimeDataSource.Factory(
         upstreamFactory = DefaultDataSource.Factory(appContext, httpFactory(httpClient)),
@@ -144,7 +142,7 @@ class MesDownloads private constructor(context: Context) {
 
     /** Saves subtitles and queues the HLS download. */
     suspend fun enqueue(anime: Anime, episode: Episode, quality: QualityVariant): Result<Unit> = runCatching {
-        if (aesKey == null) throw IllegalStateException("Video anahtarı alınamadı. İnternet bağlantını kontrol et.")
+        if (aesKey == null) throw IllegalStateException("Video anahtarı yok. Günün şifresini girip tekrar dene.")
         val id = DownloadMeta.idFor(anime.id, episode.id)
         val subs = withContext(Dispatchers.IO) { downloadSubtitles(id, episode) }
         val meta = DownloadMeta(
@@ -254,15 +252,6 @@ class MesDownloads private constructor(context: Context) {
 
     private fun deleteSubtitles(id: String) {
         File(subtitleDir, safeName(id)).deleteRecursively()
-    }
-
-    private fun seedAesKey(): ByteArray? {
-        val build = BuildConfig.VIDEO_SECRET_KEY.trim()
-        val secret = build.takeIf { it.isNotEmpty() && it != "__VIDEO_SECRET_KEY__" }
-            ?: appContext.getSharedPreferences("mes_anime_internal", Context.MODE_PRIVATE)
-                .getString("cached_video_secret", null)?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return null
-        return CryptoManager.deriveAesKey(secret)
     }
 
     companion object {

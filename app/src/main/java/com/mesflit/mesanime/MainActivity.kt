@@ -18,6 +18,9 @@ import com.mesflit.mesanime.ui.AboutScreen
 import com.mesflit.mesanime.ui.AppScreen
 import com.mesflit.mesanime.ui.EggPopupHost
 import com.mesflit.mesanime.ui.HomeScreen
+import com.mesflit.mesanime.ui.LockScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.mesflit.mesanime.ui.SakuraRain
 import com.mesflit.mesanime.ui.SettingsScreen
 import com.mesflit.mesanime.ui.DownloadsScreen
@@ -57,6 +60,9 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
 
     SideEffect { MesColors.accentTheme = settings.accent }
 
+    // Coming back on a new day asks for the new day's password
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.checkDayChange() }
+
     MesAnimeTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -69,7 +75,14 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
                     ?: offlineAnimes.firstOrNull { it.id == w.animeId }
             }
 
-            if (watch != null && watchedAnime != null) {
+            if (uiState.needsPassword && watch == null && uiState.screen != AppScreen.DOWNLOADS) {
+                LockScreen(
+                    unlocking = uiState.unlocking,
+                    errorMessage = uiState.passwordError,
+                    onUnlock = viewModel::unlock,
+                    onOpenDownloads = { viewModel.navigate(AppScreen.DOWNLOADS) }
+                )
+            } else if (watch != null && watchedAnime != null) {
                 WatchScreen(
                     anime = watchedAnime,
                     episodeIndex = watch.episodeIndex,
@@ -132,6 +145,7 @@ private fun MesAnimeApp(viewModel: MesAnimeViewModel = viewModel()) {
                     onClearHistory = viewModel::clearHistory,
                     onClearFavorites = viewModel::clearFavorites,
                     onRefreshKey = { viewModel.ensureAesKey(forceRefresh = true) },
+                    onLock = viewModel::lock,
                     onResetSettings = viewModel::resetAllSettings,
                     wifiOnlyDownloads = wifiOnly,
                     downloadBytes = downloadBytes,

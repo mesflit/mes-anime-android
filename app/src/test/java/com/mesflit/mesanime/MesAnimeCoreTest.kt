@@ -127,18 +127,49 @@ class MesAnimeCoreTest {
     }
 
     @Test
-    fun cryptoManager_derivesFirst16BytesOfSha256AndExtractsHtmlSecret() {
+    fun cryptoManager_derivesFirst16BytesOfSha256() {
         // SHA-256("test") = 9f86d081884c7d659a2feaa0c55ad015...
         val key = CryptoManager.deriveAesKey("test")
         assertEquals(16, key.size)
         val hex = key.joinToString("") { "%02x".format(it) }
         assertEquals("9f86d081884c7d659a2feaa0c55ad015", hex)
+    }
 
-        val html = """<script>const SECRET_KEY = "my-secret-123";</script>"""
-        assertEquals("my-secret-123", CryptoManager.extractSecretFromHtml(html))
+    // Produced by mes-anime/araclar/kilit.py: kilitle("testvideo123", "a" * 64, ["2026-12-08", "2026-12-09"]).
+    // Passwords: gunluk_sifre("a" * 64, day).
+    private val lockHtml =
+        "<script id=\"kilit\" type=\"application/json\">$LOCK_JSON</script>"
 
-        val placeholderHtml = """<script>const SECRET_KEY = "__VIDEO_SECRET_KEY__";</script>"""
-        assertNull(CryptoManager.extractSecretFromHtml(placeholderHtml))
+    @Test
+    fun cryptoManager_parsesSiteLockAndRejectsPlaceholderAndOldFormat() {
+        val lock = CryptoManager.parseLockFromHtml(lockHtml)
+        assertNotNull(lock)
+        assertEquals(listOf("2026-12-08", "2026-12-09"), lock!!.kayitlar.map { it.gun })
+        assertNull(CryptoManager.parseLockFromHtml("""<script id="kilit" type="application/json">__SITE_KILIDI__</script>"""))
+        assertNull(CryptoManager.parseLockFromHtml("""<script>const SECRET_KEY = "my-secret-123";</script>"""))
+    }
+
+    @Test
+    fun cryptoManager_unlocksWithDailyPasswordLikeTheSite() {
+        val lock = CryptoManager.parseLockFromHtml(lockHtml)!!
+        val today = CryptoManager.unlockWithPassword(lock, "6wgh 3g74 ez9y psdc", "2026-12-08")
+        assertNotNull(today)
+        assertEquals("testvideo123", today!!.secret)
+        assertEquals("2026-12-08", today.entry.gun)
+        // Tomorrow's password also opens (late nightly deploy), but from its own entry
+        val tomorrow = CryptoManager.unlockWithPassword(lock, "EQF4-8BHF-DCGV-ZK5W", "2026-12-08")
+        assertEquals("2026-12-09", tomorrow!!.entry.gun)
+        assertNull(CryptoManager.unlockWithPassword(lock, "AAAA-BBBB-CCCC-DDDD", "2026-12-08"))
+        assertNull(CryptoManager.unlockWithPassword(lock, "", "2026-12-08"))
+        // Saved session key reopens the same entry without the password
+        assertEquals("testvideo123", CryptoManager.decryptEntry(today.entry, today.kek))
+    }
+
+    @Test
+    fun cryptoManager_usesTurkishDate() {
+        // 2026-12-08 21:30 UTC is already 2026-12-09 00:30 in Turkey
+        assertEquals("2026-12-09", CryptoManager.trDay(1_796_765_400_000L))
+        assertEquals("2026-12-08", CryptoManager.trDay(1_796_758_200_000L))
     }
 
     @Test
@@ -216,3 +247,6 @@ class MesAnimeCoreTest {
         assertEquals(1, cw.first().episodeIndex)
     }
 }
+
+private const val LOCK_JSON =
+    """{"v":1,"tur":600000,"kayitlar":[{"gun":"2026-12-08","tuz":"lwLNJkyl7sjoryejqc9fyw==","iv":"NDvJGTnYqm3OIrcM","veri":"9zk6UJIjKyaFJ0xIRZaGPr+79eCORLFfIgFOUg=="},{"gun":"2026-12-09","tuz":"Ny3wdZj8znrIdzJNnqDovA==","iv":"j5PjLZZ69PZYXT8b","veri":"MVmulJHgmq/CgRdqesWmfzCia9upeiarjjtVSg=="}]}"""
