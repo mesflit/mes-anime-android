@@ -96,6 +96,7 @@ fun SettingsScreen(
     onClearHistory: () -> Unit,
     onClearFavorites: () -> Unit,
     onRefreshKey: () -> Unit,
+    onLock: () -> Unit,
     onResetSettings: () -> Unit,
     wifiOnlyDownloads: Boolean = false,
     downloadBytes: Long = 0L,
@@ -258,6 +259,12 @@ fun SettingsScreen(
                             onRefreshKey()
                             toast("Anahtar yenileniyor…")
                         }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        title = "Kilitle",
+                        subtitle = "Bu cihazda oturumu kapat, günün şifresi tekrar sorulur",
+                        onClick = onLock
                     )
                     RowDivider()
                     ActionRow(

@@ -40,7 +40,6 @@ jobs:
 
       - name: Run Unit Tests & Build Signed Release APK
         env:
-          VIDEO_SECRET_KEY: ${{ secrets.VIDEO_SECRET_KEY }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}

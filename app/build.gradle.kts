@@ -5,9 +5,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-fun escapeBuildConfigString(value: String): String =
-    value.replace("\\", "\\\\").replace("\"", "\\\"")
-
 android {
     namespace = "com.mesflit.mesanime"
     compileSdk = 35
@@ -16,11 +13,11 @@ android {
         applicationId = "com.mesflit.mesanime"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
 
-        val secretKey = System.getenv("VIDEO_SECRET_KEY")?.trim().orEmpty()
-        buildConfigField("String", "VIDEO_SECRET_KEY", "\"${escapeBuildConfigString(secretKey)}\"")
+        // The video secret is never built into the APK: it comes from the site, unlocked with the
+        // day's password (data/CryptoManager.kt).
     }
 
     // Release signing: CI writes the keystore from the ANDROID_KEYSTORE_BASE64 secret and

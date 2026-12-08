@@ -3,10 +3,11 @@ package com.mesflit.mesanime.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.mesflit.mesanime.BuildConfig
 import com.mesflit.mesanime.data.Anime
 import com.mesflit.mesanime.data.CatalogResult
 import com.mesflit.mesanime.data.CryptoManager
+import com.mesflit.mesanime.data.PasswordRequiredException
+import com.mesflit.mesanime.data.WrongPasswordException
 import com.mesflit.mesanime.data.MesAnimeRepository
 import com.mesflit.mesanime.data.MesAnimeStorage
 import com.mesflit.mesanime.data.StorageState
@@ -19,6 +20,7 @@ import com.mesflit.mesanime.data.SettingsStore
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import android.widget.Toast
@@ -58,6 +60,10 @@ data class MainUiState(
     val activeWatch: ActiveWatch? = null,
     val aesKey: ByteArray? = null,
     val keyError: String? = null,
+    /** The day's password is needed before anything online can play. */
+    val needsPassword: Boolean = false,
+    val unlocking: Boolean = false,
+    val passwordError: String? = null,
     val showSyncDialog: Boolean = false,
     val screen: AppScreen = AppScreen.HOME,
     val eggPopup: EggPopup? = null,
@@ -76,10 +82,12 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
 
     private val cryptoManager = CryptoManager(
         httpClient = httpClient,
-        buildTimeSecret = BuildConfig.VIDEO_SECRET_KEY,
-        cachedSecretProvider = { storage.getCachedSecretKey() },
-        cachedSecretSaver = { storage.saveCachedSecretKey(it) }
+        sessionProvider = { storage.getLockSession() },
+        sessionSaver = { storage.saveLockSession(it) },
+        sessionClearer = { storage.clearLockSession() }
     )
+
+    private var wrongPasswordCount = 0
 
     private val repository = MesAnimeRepository(
         httpClient = httpClient,
@@ -148,15 +156,71 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
             runCatching { repository.getAesKey(forceRefresh = forceRefresh) }
                 .onSuccess { key ->
                     downloads.aesKey = key.copyOf()
-                    _uiState.update { it.copy(aesKey = key, keyError = null) }
+                    _uiState.update { it.copy(aesKey = key, keyError = null, needsPassword = false) }
                 }
                 .onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            keyError = err.message ?: "Video şifre anahtarı alınamadı."
-                        )
+                    if (err is PasswordRequiredException) {
+                        downloads.aesKey = null
+                        // Downloaded episodes still play offline (their key is in the download cache)
+                        _uiState.update {
+                            it.copy(aesKey = null, needsPassword = true, keyError = "Günün şifresi gerekli. Ana ekrandan şifreyi gir.")
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                keyError = err.message ?: "Video şifre anahtarı alınamadı."
+                            )
+                        }
                     }
                 }
+        }
+    }
+
+    /** Opens the site's lock with the day's password (same password as the web site). */
+    fun unlock(password: String) {
+        if (_uiState.value.unlocking) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(unlocking = true, passwordError = null) }
+            runCatching { cryptoManager.unlock(password) }
+                .onSuccess { key ->
+                    wrongPasswordCount = 0
+                    downloads.aesKey = key.copyOf()
+                    _uiState.update {
+                        it.copy(aesKey = key, keyError = null, needsPassword = false, unlocking = false, passwordError = null)
+                    }
+                }
+                .onFailure { err ->
+                    if (err is WrongPasswordException) {
+                        // Each wrong try doubles the wait (max 30 s), like the web site
+                        wrongPasswordCount++
+                        val waitSec = minOf(30, 1 shl minOf(wrongPasswordCount - 1, 5))
+                        _uiState.update { it.copy(passwordError = "Şifre yanlış. $waitSec sn sonra tekrar dene.") }
+                        delay(waitSec * 1000L)
+                        _uiState.update { it.copy(unlocking = false, passwordError = "Şifre yanlış.") }
+                    } else {
+                        _uiState.update {
+                            it.copy(unlocking = false, passwordError = err.message ?: "Site okunamadı. İnternet bağlantını kontrol et.")
+                        }
+                    }
+                }
+        }
+    }
+
+    /** Forgets the day's key on this device; the password is asked again. */
+    fun lock() {
+        cryptoManager.lock()
+        downloads.aesKey = null
+        _uiState.update {
+            it.copy(aesKey = null, needsPassword = true, activeWatch = null, screen = AppScreen.HOME, passwordError = null)
+        }
+    }
+
+    /** Called when the app comes back to the foreground: a new day asks for the new password. */
+    fun checkDayChange() {
+        if (cryptoManager.isExpired()) {
+            downloads.aesKey = null
+            _uiState.update { it.copy(aesKey = null) }
+            ensureAesKey(forceRefresh = false)
         }
     }
 
@@ -185,7 +249,7 @@ class MesAnimeViewModel(application: Application) : AndroidViewModel(application
         storage.setLastEpisode(anime.id, anime.episodes[safeIdx].id)
         _uiState.update { it.copy(activeWatch = ActiveWatch(anime.id, safeIdx)) }
         checkNightOwl()
-        if (_uiState.value.aesKey == null) {
+        if (_uiState.value.aesKey == null || cryptoManager.isExpired()) {
             ensureAesKey(forceRefresh = false)
         }
     }

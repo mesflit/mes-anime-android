@@ -136,10 +136,28 @@ class MesAnimeStorage(context: Context) {
     private val _state = MutableStateFlow(readSnapshot())
     val state: StateFlow<StorageState> = _state.asStateFlow()
 
-    fun getCachedSecretKey(): String? = internalPrefs.getString(KEY_SECRET_CACHE, null)
+    init {
+        // Older versions kept the video secret forever; the daily password replaces it.
+        internalPrefs.edit().remove(KEY_SECRET_CACHE).apply()
+    }
 
-    fun saveCachedSecretKey(secret: String) {
-        internalPrefs.edit().putString(KEY_SECRET_CACHE, secret).apply()
+    fun getLockSession(): LockSession? {
+        val gun = internalPrefs.getString(KEY_LOCK_DAY, null) ?: return null
+        val tuz = internalPrefs.getString(KEY_LOCK_SALT, null) ?: return null
+        val kek = internalPrefs.getString(KEY_LOCK_KEK, null) ?: return null
+        return LockSession(gun, tuz, kek)
+    }
+
+    fun saveLockSession(session: LockSession) {
+        internalPrefs.edit()
+            .putString(KEY_LOCK_DAY, session.gun)
+            .putString(KEY_LOCK_SALT, session.tuz)
+            .putString(KEY_LOCK_KEK, session.kek)
+            .apply()
+    }
+
+    fun clearLockSession() {
+        internalPrefs.edit().remove(KEY_LOCK_DAY).remove(KEY_LOCK_SALT).remove(KEY_LOCK_KEK).apply()
     }
 
     fun saveProgress(animeId: String, episodeId: String, positionSec: Double, durationSec: Double) {
@@ -312,5 +330,8 @@ class MesAnimeStorage(context: Context) {
         private const val PREFS_NAME = "mes_anime_store"
         private const val INTERNAL_PREFS_NAME = "mes_anime_internal"
         private const val KEY_SECRET_CACHE = "cached_video_secret"
+        private const val KEY_LOCK_DAY = "lock_day"
+        private const val KEY_LOCK_SALT = "lock_salt"
+        private const val KEY_LOCK_KEK = "lock_kek"
     }
 }
